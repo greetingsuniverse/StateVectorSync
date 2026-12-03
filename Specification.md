@@ -60,7 +60,11 @@ _Note:_ Choosing alternative Data Interest formats may be decided on application
 ## 3. State Vector Specification
 
 ```abnf
-StateVector = STATE-VECTOR-TYPE TLV-LENGTH
+StateVectorContent = StateVector [PublicationName]
+
+StateVector = FullStateVector | PartialStateVector
+
+FullStateVector = STATE-VECTOR-TYPE TLV-LENGTH
               *StateVectorEntry
 
 StateVectorEntry = STATE-VECTOR-ENTRY-TYPE TLV-LENGTH
@@ -78,14 +82,20 @@ PublicationName = PUBLICATION-NAME-TYPE TLV-LENGTH
                   Name
 
 PartialStateVector = PARTIAL-STATE-VECTOR-TYPE TLV-LENGTH
-                     Hash
+                     StateVectorDigest
                      *StateVectorEntry
+
+StateVectorDigest = STATE-VECTOR-HASH-TYPE TLV-LENGTH
+       DigestValue
+
+DigestValue = 32OCTET
 
 STATE-VECTOR-TYPE = 201
 STATE-VECTOR-ENTRY-TYPE = 202
 
 PARTIAL-STATE-VECTOR-TYPE = 203
-PUBLICATION-NAME-TYPE = 204
+STATE-VECTOR-HASH-TYPE = 204
+PUBLICATION-NAME-TYPE = 206
 
 SEQ-NO-ENTRY-TYPE = 210
 BOOTSTRAP-TIME-TYPE = 212
@@ -125,11 +135,9 @@ The merge of two state vectors `A` and `B` is a new state vector `M` such that:
 
 - `M` contains all names present in `A` or `B`.
 - For each entry in `A` and `B`, `M` contains all `SeqNoEntry` in `A` and `B`.
-- For each `SeqNoEntry` in `C`, the `SeqNo` is the maximum of the `SeqNo` in `A` and `B`.
+- For each `SeqNoEntry` in `M`, the `SeqNo` is the maximum of the `SeqNo` in `A` and `B`.
 
 ## 4. Partial State Vectors
-
-Partial State Vectors are equivalent to full State Vectors for the following:
 
 ### Partial State Vector Entries
 
@@ -137,24 +145,38 @@ Partial State Vectors are equivalent to full State Vectors for the following:
 - The sender's own entry MUST be included and others SHOULD be selected based on
 recency of activity of the corresponding participant and randomly.
 
-### Partial State Vector Hash
+### State Vector Digest
 
-The Partial State Vector hash is a hash of the entire sequence of State Vector
-entries including those which are not a part of the Partial State Vector.
+The State Vector Digest is used to identify when a state vector is out of date but the out of date
+entries are not present in a partial state vector. The hashing algorithm is
+SHA-256 [[FIPS.180-4](http://csrc.nist.gov/publications/fips/fips180-4/fips-180-4.pdf)].
+The input to the State Vector Digest is the encoded full state vector.
 
 ### Comparing Partial State Vectors
 
-A Partial State Vector `A` is outdated to `B` if `A` contains an entry with any seq number strictly smaller than `B`.
+- A Partial State Vector `A` is outdated to a Full State Vector `B` if `A`
+  contains an entry with any seq number strictly smaller than `B`.
+- A Partial State Vector `A` is inconsistent with a Full State Vector `B` if
+  `StateVectorDigest` carried with `A` does not match `StateVectorDigest` of `B`.
+
+### Merging Partial State Vectors
+
+The merge of partial state vector `A` and full state vector `B` is a new full state vector `M` such that:
+
+- `M` contains all names present in `B`.
+- For each entry in `B`, `M` contains all `SeqNoEntry` in `B`.
+- For each `SeqNoEntry` in `M` which is also in `A`, the `SeqNo` is the maximum of the `SeqNo` in `A` and `B`.
 
 ### Full State Vector Data
 
-Applications using Partial State Vectors SHOULD announce prefix `/<group-prefix>/v=3`
-for receiving Interests for full State Vectors.
+**Full State Vector Prefix Announcement**:  `/<node-prefix>/<group-prefix>/v=3/`
 
-A full State Vector is fetched when both of the following conditions are met:
+Applications using Partial State Vectors SHOULD use this name in the prefix announcement / prefix registration
+for receiving Interests for full State Vectors if necessary.
 
-- Hash in Partial State Vector `A` does not match hash in Partial State Vector `B`.
-- `A` and `B` are not outdated to each other.
+**Full State Vector Data Name**:  `/<node-prefix>/<group-prefix>/v=3/t=<bootstrap-time>/seq=<seq>`
+
+Sequence number MUST be the node's latest sequence number.
 
 ## 5. State Sync
 
@@ -206,6 +228,11 @@ Nodes can either be in _Steady State_, or in _Suppression State_
 - Incoming Sync Interest is outdated.
   1. If every node with an outdated sequence number in the incoming state vector was updated in the last `SuppressionPeriod`, drop the Sync Interest.
   1. Otherwise, move to _Suppression State_.
+
+- Incoming Sync Interest carries inconsistent Partial State Vector which is not outdated.
+  1. Fetch the full state vector from the sender.
+  1. If the full state vector is outdated, move to _Suppression State_
+  1. Otherwise, reset Sync Interest timer to `PeriodicTimeout`.
 
 - On expiration of timer:
   1. Emit a Sync Interest with the current local state vector.
@@ -286,9 +313,9 @@ Sync Group with 3 participants, node `A`, `B`, and `C`.
 - _Inconsistent state: `C`'s state is outdated._
 - `C` sends periodic Heartbeat Interest with `[B=15, C=25]`
   - `A` and `B` receive `C`'s Sync Interest with hash mismatch.
-  - `A` and `B` express Interest for `C`'s full State Vector at `/<group-prefix>/v=3` and find `C` to be outdated
+  - `A` and `B` express Interest for `C`'s full State Vector and find `C` to be outdated
   - `A` and `B` set suppression timer.
-  - `A`'s timer expires, `A` sends up-to-date Sync Interest with State Vector Data name `/<group-prefix>/v=3` in `PublicationName`
+  - `A`'s timer expires, `A` sends up-to-date Sync Interest.
 - `B` receives `A`'s Sync Interest during suppression interval. `B` resets timer to periodic timeout.
 - `C` also receives `A`'s Sync Interest, expresses Interest for `A`'s full State Vector, and updates state accordingly once it is received.
 - _Consistent state is re-established._
