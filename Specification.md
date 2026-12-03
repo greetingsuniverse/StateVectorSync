@@ -2,7 +2,7 @@
 
 This page describes the protocol specification of [State Vector Sync (SVS)](/README.md) Version 3.
 
-_Last update to specification: 2026-10-27
+_Last update to specification: 2026-12-03_
 
 ## 1. Basic Protocol Design
 
@@ -169,7 +169,7 @@ The merge of partial state vector `A` and full state vector `B` is a new full st
 
 ### Full State Vector Data
 
-**Full State Vector Prefix Announcement**:  `/<node-prefix>/<group-prefix>/v=3/`
+**Full State Vector Prefix Announcement**:  `/<node-prefix>/<group-prefix>/v=3`
 
 Applications using Partial State Vectors SHOULD use this name in the prefix announcement / prefix registration
 for receiving Interests for full State Vectors if necessary.
@@ -206,7 +206,7 @@ The publication name MAY be included in `PublicationName`.
 
 Reason: sending Sync Acks from multiple nodes result in unsolicited Data (only the first one is delivered, others are dropped).
 
-### 5.5 Sync Interest Processing and Timer Expiry
+### 5.4 Sync Interest Processing and Timer Expiry
 
 Nodes can either be in _Steady State_, or in _Suppression State_
 
